@@ -1,3 +1,4 @@
+
 package com.salonshare.app
 
 import android.Manifest
@@ -106,6 +107,9 @@ class MainActivity : AppCompatActivity() {
 
     private val selectedItems = LinkedHashMap<String, Uri>()
     private var currentExplorerItems = listOf<ExplorerItem>()
+
+    // Identifie la dernière recherche pour ignorer les anciennes réponses.
+    private var explorerLoadId = 0
 
     private var afterPermissions: (() -> Unit)? = null
 
@@ -229,15 +233,17 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnCategoryDocuments).setOnClickListener {
-            pickExplorerDocuments.launch(arrayOf(
-                "application/pdf",
-                "application/msword",
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                "application/vnd.ms-excel",
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                "text/plain",
-                "application/*"
-            ))
+            pickExplorerDocuments.launch(
+                arrayOf(
+                    "application/pdf",
+                    "application/msword",
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    "application/vnd.ms-excel",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    "text/plain",
+                    "application/*"
+                )
+            )
         }
 
         findViewById<Button>(R.id.btnCategoryApps).setOnClickListener {
@@ -354,28 +360,38 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // EXPLORATEUR DE FICHIERS
+    // EXPLORATEUR DE FICHIERS OPTIMISÉ
 
     private fun loadMediaCategory(category: String) {
         ensureMediaPermission(category) {
-            thread {
-                val items = queryMedia(category)
-                runOnUiThread {
-                    currentExplorerItems = items
-                    renderExplorer()
-                }
-            }
+            loadExplorerInBackground(category)
         }
     }
 
     private fun loadAllMedia() {
         ensureMediaPermission("all") {
-            thread {
-                val items = queryMedia("all")
-                runOnUiThread {
-                    currentExplorerItems = items
-                    renderExplorer()
+            loadExplorerInBackground("all")
+        }
+    }
+
+    private fun loadExplorerInBackground(category: String) {
+        explorerLoadId++
+        val requestId = explorerLoadId
+
+        tvExplorerCount.text = "Chargement des fichiers..."
+        tvExplorerEmpty.visibility = View.GONE
+        explorerList.removeAllViews()
+
+        thread {
+            val items = queryMedia(category)
+
+            runOnUiThread {
+                if (requestId != explorerLoadId || isFinishing || isDestroyed) {
+                    return@runOnUiThread
                 }
+
+                currentExplorerItems = items
+                renderExplorer()
             }
         }
     }
@@ -387,10 +403,6 @@ class MainActivity : AppCompatActivity() {
             if (category == "images" || category == "all") {
                 queryCollection(
                     MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                    arrayOf(
-                        MediaStore.Images.Media._ID,
-                        MediaStore.Images.Media.DISPLAY_NAME
-                    ),
                     items
                 )
             }
@@ -398,10 +410,6 @@ class MainActivity : AppCompatActivity() {
             if (category == "videos" || category == "all") {
                 queryCollection(
                     MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                    arrayOf(
-                        MediaStore.Video.Media._ID,
-                        MediaStore.Video.Media.DISPLAY_NAME
-                    ),
                     items
                 )
             }
@@ -409,16 +417,12 @@ class MainActivity : AppCompatActivity() {
             if (category == "audio" || category == "all") {
                 queryCollection(
                     MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                    arrayOf(
-                        MediaStore.Audio.Media._ID,
-                        MediaStore.Audio.Media.DISPLAY_NAME
-                    ),
                     items
                 )
             }
         } catch (e: Exception) {
             runOnUiThread {
-                toast("Erreur de lecture des fichiers : ${e.message}")
+                toast("Erreur de lecture : ${e.message}")
             }
         }
 
@@ -427,25 +431,30 @@ class MainActivity : AppCompatActivity() {
 
     private fun queryCollection(
         collection: Uri,
-        projection: Array<String>,
         result: MutableList<ExplorerItem>
     ) {
+        val projection = arrayOf(
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.DISPLAY_NAME
+        )
+
         contentResolver.query(
             collection,
             projection,
             null,
             null,
-            "${MediaStore.MediaColumns.DATE_ADDED} DESC"
+            "${MediaStore.MediaColumns.DATE_ADDED} DESC LIMIT 100"
         )?.use { cursor ->
 
             val idIndex = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
             val nameIndex =
                 cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
 
-            while (cursor.moveToNext()) {
-                if (idIndex < 0) continue
+            if (idIndex < 0) return
 
+            while (cursor.moveToNext()) {
                 val id = cursor.getLong(idIndex)
+
                 val name = if (nameIndex >= 0) {
                     cursor.getString(nameIndex) ?: "Fichier"
                 } else {
@@ -459,6 +468,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadInstalledApps() {
+        explorerLoadId++
+        val requestId = explorerLoadId
+
+        tvExplorerCount.text = "Chargement des applications..."
+        tvExplorerEmpty.visibility = View.GONE
+        explorerList.removeAllViews()
+
         thread {
             val items = mutableListOf<ExplorerItem>()
 
@@ -473,13 +489,9 @@ class MainActivity : AppCompatActivity() {
                         packageManager.getLaunchIntentForPackage(app.packageName)
 
                     if (launchIntent != null && app.packageName != packageName) {
-                        val label = packageManager
-                            .getApplicationLabel(app)
-                            .toString()
-
                         items.add(
                             ExplorerItem(
-                                name = label,
+                                name = packageManager.getApplicationLabel(app).toString(),
                                 appPackage = app.packageName,
                                 description = "Application Android"
                             )
@@ -488,11 +500,15 @@ class MainActivity : AppCompatActivity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    toast("Impossible de lire les applications installées.")
+                    toast("Impossible de lire les applications.")
                 }
             }
 
             runOnUiThread {
+                if (requestId != explorerLoadId || isFinishing || isDestroyed) {
+                    return@runOnUiThread
+                }
+
                 currentExplorerItems = items.sortedBy { it.name.lowercase() }
                 renderExplorer()
             }
@@ -512,21 +528,19 @@ class MainActivity : AppCompatActivity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
-                setPadding(12, 10, 12, 10)
+                setPadding(12, 8, 12, 8)
             }
 
             val checkBox = CheckBox(this).apply {
                 text = item.name
-                textSize = 15f
+                textSize = 14f
                 isChecked = item.uri?.let {
                     selectedItems.containsKey(it.toString())
                 } ?: false
             }
 
             val details = TextView(this).apply {
-                text = item.description.ifBlank {
-                    item.uri?.let { formatBytes(getFileSize(it)) } ?: "Fichier"
-                }
+                text = item.description.ifBlank { "Fichier disponible" }
                 textSize = 12f
                 setPadding(8, 0, 0, 0)
             }
@@ -548,25 +562,40 @@ class MainActivity : AppCompatActivity() {
 
             checkBox.setOnCheckedChangeListener { _, checked ->
                 if (checked) {
-                    val uri = item.uri ?: createApplicationApk(item.appPackage)
+                    val uri = item.uri
 
                     if (uri != null) {
                         selectedItems[uri.toString()] = uri
-                    } else {
-                        checkBox.isChecked = false
-                        toast("Impossible de préparer cette application.")
-                    }
-                } else {
-                    item.uri?.let { selectedItems.remove(it.toString()) }
+                        updateSelectionCount()
+                    } else if (item.appPackage != null) {
+                        checkBox.isEnabled = false
+                        checkBox.text = "${item.name} (préparation...)"
 
-                    if (item.appPackage != null) {
-                        selectedItems.entries.removeAll { entry ->
-                            entry.key.contains(item.appPackage, ignoreCase = true)
+                        thread {
+                            val apkUri = createApplicationApk(item.appPackage)
+
+                            runOnUiThread {
+                                if (apkUri != null) {
+                                    selectedItems[apkUri.toString()] = apkUri
+                                    checkBox.text = item.name
+                                    checkBox.isChecked = true
+                                    updateSelectionCount()
+                                } else {
+                                    checkBox.isChecked = false
+                                    checkBox.text = item.name
+                                    toast("Impossible de préparer cette application.")
+                                }
+
+                                checkBox.isEnabled = true
+                            }
                         }
                     }
+                } else {
+                    item.uri?.let {
+                        selectedItems.remove(it.toString())
+                    }
+                    updateSelectionCount()
                 }
-
-                updateSelectionCount()
             }
 
             explorerList.addView(row)
@@ -583,6 +612,8 @@ class MainActivity : AppCompatActivity() {
                 )
             )
         }
+
+        updateSelectionCount()
     }
 
     private fun updateSelectionCount() {
@@ -593,34 +624,27 @@ class MainActivity : AppCompatActivity() {
             selectedItems.isNotEmpty() && peers.isNotEmpty()
     }
 
-    private fun getFileSize(uri: Uri): Long {
-        return try {
-            contentResolver.openFileDescriptor(uri, "r")?.use {
-                it.statSize.coerceAtLeast(0)
-            } ?: 0L
-        } catch (_: Exception) {
-            0L
-        }
-    }
-
     private fun createApplicationApk(packageName: String?): Uri? {
         if (packageName == null) return null
 
         if (Build.VERSION.SDK_INT < 29) {
-            toast("Le partage des applications nécessite Android 10 ou supérieur.")
             return null
         }
 
         return try {
             val appInfo = packageManager.getApplicationInfo(packageName, 0)
             val source = File(appInfo.sourceDir)
+
             val label = packageManager.getApplicationLabel(appInfo)
                 .toString()
                 .replace(Regex("[^a-zA-Z0-9._-]"), "_")
 
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, "$label.apk")
-                put(MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive")
+                put(
+                    MediaStore.Downloads.MIME_TYPE,
+                    "application/vnd.android.package-archive"
+                )
                 put(
                     MediaStore.Downloads.RELATIVE_PATH,
                     Environment.DIRECTORY_DOWNLOADS + "/SalonShare"
@@ -645,8 +669,7 @@ class MainActivity : AppCompatActivity() {
 
             contentResolver.update(uri, done, null, null)
             uri
-        } catch (e: Exception) {
-            toast("Erreur de préparation de l'application : ${e.message}")
+        } catch (_: Exception) {
             null
         }
     }
