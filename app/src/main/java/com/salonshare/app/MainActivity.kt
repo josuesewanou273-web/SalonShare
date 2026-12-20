@@ -111,7 +111,10 @@ class MainActivity : AppCompatActivity() {
     private val pendingApps = mutableSetOf<String>()
 
     private var currentExplorerItems = listOf<ExplorerItem>()
+    private val explorerCache =
+    mutableMapOf<String, List<ExplorerItem>>()
     private var explorerLoadId = 0
+    private var explorerRenderId = 0
 private var lastExplorerCategory = "images"
 
 private fun saveExplorerCategory(category: String) {
@@ -406,28 +409,40 @@ restoreExplorerCategory()
         }
     }
 
-    private fun loadExplorerInBackground(category: String) {
-        saveExplorerCategory(category)
+   private fun loadExplorerInBackground(category: String) {
+    saveExplorerCategory(category)
+
+    // Afficher immédiatement les fichiers déjà chargés
+    val cachedItems = explorerCache[category]
+
+    if (cachedItems != null) {
         explorerLoadId++
-        val requestId = explorerLoadId
+        currentExplorerItems = cachedItems
+        renderExplorer()
+        return
+    }
 
-        tvExplorerCount.text = "Chargement des fichiers..."
-        tvExplorerEmpty.visibility = View.GONE
-        explorerList.removeAllViews()
+    explorerLoadId++
+    val requestId = explorerLoadId
 
-        thread {
-            val items = queryMedia(category)
+    tvExplorerCount.text = "Chargement des fichiers..."
+    tvExplorerEmpty.visibility = View.GONE
+    explorerList.removeAllViews()
 
-            runOnUiThread {
-                if (requestId != explorerLoadId || isFinishing || isDestroyed) {
-                    return@runOnUiThread
-                }
+    thread {
+        val items = queryMedia(category)
 
-                currentExplorerItems = items
-                renderExplorer()
+        runOnUiThread {
+            if (requestId != explorerLoadId || isFinishing || isDestroyed) {
+                return@runOnUiThread
             }
+
+            explorerCache[category] = items
+            currentExplorerItems = items
+            renderExplorer()
         }
     }
+}
 
     private fun queryMedia(category: String): List<ExplorerItem> {
         val items = mutableListOf<ExplorerItem>()
@@ -520,85 +535,112 @@ private fun queryCollection(
     }
 }
 
-    private fun loadInstalledApps() {
-        saveExplorerCategory("apps")
+   private fun loadInstalledApps() {
+    saveExplorerCategory("apps")
+
+    val cachedItems = explorerCache["apps"]
+
+    if (cachedItems != null) {
         explorerLoadId++
-        val requestId = explorerLoadId
+        currentExplorerItems = cachedItems
+        renderExplorer()
+        return
+    }
 
-        tvExplorerCount.text = "Chargement des applications..."
-        tvExplorerEmpty.visibility = View.GONE
-        explorerList.removeAllViews()
+    explorerLoadId++
+    val requestId = explorerLoadId
 
-        thread {
-            val items = mutableListOf<ExplorerItem>()
+    tvExplorerCount.text = "Chargement des applications..."
+    tvExplorerEmpty.visibility = View.GONE
+    explorerList.removeAllViews()
 
-            try {
-                @Suppress("DEPRECATION")
-                val apps = packageManager.getInstalledApplications(
-                    PackageManager.GET_META_DATA
-                )
+    thread {
+        val items = mutableListOf<ExplorerItem>()
 
-                for (app in apps) {
-                    val launchIntent =
-                        packageManager.getLaunchIntentForPackage(app.packageName)
+        try {
+            @Suppress("DEPRECATION")
+            val apps = packageManager.getInstalledApplications(
+                PackageManager.GET_META_DATA
+            )
 
-                    if (launchIntent != null && app.packageName != packageName) {
-                        items.add(
-                            ExplorerItem(
-                                name = packageManager.getApplicationLabel(app).toString(),
-                                appPackage = app.packageName,
-                                description = "Application Android",
-                                kind = "app"
-                            )
+            for (app in apps) {
+                val launchIntent =
+                    packageManager.getLaunchIntentForPackage(app.packageName)
+
+                if (launchIntent != null && app.packageName != packageName) {
+                    items.add(
+                        ExplorerItem(
+                            name = packageManager.getApplicationLabel(app).toString(),
+                            appPackage = app.packageName,
+                            description = "Application Android",
+                            kind = "app"
                         )
-                    }
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    toast("Impossible de lire les applications.")
+                    )
                 }
             }
-
+        } catch (e: Exception) {
             runOnUiThread {
-                if (requestId != explorerLoadId || isFinishing || isDestroyed) {
-                    return@runOnUiThread
-                }
-
-                currentExplorerItems = items.sortedBy { it.name.lowercase() }
-                renderExplorer()
+                toast("Impossible de lire les applications.")
             }
+        }
+
+        runOnUiThread {
+            if (requestId != explorerLoadId || isFinishing || isDestroyed) {
+                return@runOnUiThread
+            }
+
+            val sortedItems = items.sortedBy { it.name.lowercase() }
+            explorerCache["apps"] = sortedItems
+            currentExplorerItems = sortedItems
+            renderExplorer()
+        }
+    }
+}
+
+    private fun renderExplorer() {
+    explorerRenderId++
+    val renderId = explorerRenderId
+    val items = currentExplorerItems
+
+    explorerList.removeAllViews()
+
+    tvExplorerCount.text =
+        "${items.size} élément(s) affiché(s)"
+
+    tvExplorerEmpty.visibility =
+        if (items.isEmpty()) View.VISIBLE else View.GONE
+
+    val selectAll = CheckBox(this).apply {
+        text = "Tout sélectionner"
+        textSize = 15f
+        setPadding(12, 12, 12, 12)
+    }
+
+    selectAllCheckBox = selectAll
+    explorerList.addView(selectAll)
+
+    selectAll.setOnCheckedChangeListener { button, checked ->
+        if (button.isPressed && !updatingSelectAll) {
+            items.forEach { item ->
+                setExplorerItemSelected(item, checked)
+            }
+            updateSelectionCount()
+            renderExplorer()
         }
     }
 
-    private fun renderExplorer() {
-        explorerList.removeAllViews()
-
-        tvExplorerCount.text =
-            "${currentExplorerItems.size} élément(s) affiché(s)"
-
-        tvExplorerEmpty.visibility =
-            if (currentExplorerItems.isEmpty()) View.VISIBLE else View.GONE
-
-        val selectAll = CheckBox(this).apply {
-            text = "Tout sélectionner"
-            textSize = 15f
-            setPadding(12, 12, 12, 12)
+    fun renderBatch(start: Int) {
+        if (renderId != explorerRenderId ||
+            isFinishing || isDestroyed
+        ) {
+            return
         }
 
-        selectAllCheckBox = selectAll
-        explorerList.addView(selectAll)
+        val end = minOf(start + 25, items.size)
 
-        selectAll.setOnCheckedChangeListener { button, checked ->
-            if (button.isPressed && !updatingSelectAll) {
-                currentExplorerItems.forEach { item ->
-                    setExplorerItemSelected(item, checked)
-                }
-                updateSelectionCount()
-                renderExplorer()
-            }
-        }
+        for (index in start until end) {
+            val item = items[index]
 
-        for (item in currentExplorerItems) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
@@ -626,7 +668,9 @@ private fun queryCollection(
             }
 
             val details = TextView(this).apply {
-                text = item.description.ifBlank { "Fichier disponible" }
+                text = item.description.ifBlank {
+                    "Fichier disponible"
+                }
                 textSize = 12f
                 setPadding(8, 2, 0, 0)
             }
@@ -667,8 +711,21 @@ private fun queryCollection(
             )
         }
 
-        updateSelectionCount()
+        if (end < items.size) {
+            explorerList.postDelayed({
+                renderBatch(end)
+            }, 16)
+        } else {
+            updateSelectionCount()
+        }
     }
+
+    if (items.isEmpty()) {
+        updateSelectionCount()
+    } else {
+        renderBatch(0)
+    }
+}
 
     private fun isExplorerItemSelected(item: ExplorerItem): Boolean {
         if (item.appPackage != null) {
