@@ -15,6 +15,7 @@ import android.provider.OpenableColumns
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -62,6 +63,13 @@ class MainActivity : AppCompatActivity() {
         var speed = 0L
     }
 
+    private data class ExplorerItem(
+        val name: String,
+        val uri: Uri? = null,
+        val appPackage: String? = null,
+        val description: String = ""
+    )
+
     private val serviceId = "com.salonshare.app.salon"
     private val strategy = Strategy.P2P_STAR
     private val myName = "${Build.MODEL} #${(10..99).random()}"
@@ -89,6 +97,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnStop: Button
     private lateinit var foundList: LinearLayout
 
+    // EXPLORATEUR
+    private lateinit var explorerList: LinearLayout
+    private lateinit var tvExplorerCount: TextView
+    private lateinit var tvExplorerEmpty: TextView
+    private lateinit var tvSelectedCount: TextView
+    private lateinit var btnSendSelected: Button
+
+    private val selectedItems = LinkedHashMap<String, Uri>()
+    private var currentExplorerItems = listOf<ExplorerItem>()
+
     private var afterPermissions: (() -> Unit)? = null
 
     private val permissionLauncher =
@@ -98,7 +116,7 @@ class MainActivity : AppCompatActivity() {
             if (result.values.all { it }) {
                 afterPermissions?.invoke()
             } else {
-                toast("Permission refusée.")
+                toast("Permission refusée. Autorise l'accès demandé pour continuer.")
             }
             afterPermissions = null
         }
@@ -124,9 +142,7 @@ class MainActivity : AppCompatActivity() {
                 return@registerForActivityResult
             }
 
-            ensurePermissions {
-                startSpoke(token)
-            }
+            ensurePermissions { startSpoke(token) }
         }
 
     private val pickFiles =
@@ -134,6 +150,19 @@ class MainActivity : AppCompatActivity() {
             ActivityResultContracts.OpenMultipleDocuments()
         ) { uris ->
             if (uris.isNotEmpty()) sendFiles(uris)
+        }
+
+    private val pickExplorerDocuments =
+        registerForActivityResult(
+            ActivityResultContracts.OpenMultipleDocuments()
+        ) { uris ->
+            if (uris.isNotEmpty()) {
+                currentExplorerItems = uris.map {
+                    ExplorerItem(displayName(it), it)
+                }
+                renderExplorer()
+                toast("${uris.size} document(s) ajouté(s) à l'explorateur.")
+            }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -152,6 +181,12 @@ class MainActivity : AppCompatActivity() {
         btnSend = findViewById(R.id.btnSend)
         btnStop = findViewById(R.id.btnStop)
         foundList = findViewById(R.id.foundList)
+
+        explorerList = findViewById(R.id.explorerList)
+        tvExplorerCount = findViewById(R.id.tvExplorerCount)
+        tvExplorerEmpty = findViewById(R.id.tvExplorerEmpty)
+        tvSelectedCount = findViewById(R.id.tvSelectedCount)
+        btnSendSelected = findViewById(R.id.btnSendSelected)
 
         btnHost.setOnClickListener {
             ensurePermissions { startHub() }
@@ -181,6 +216,49 @@ class MainActivity : AppCompatActivity() {
             leave(false)
         }
 
+        findViewById<Button>(R.id.btnCategoryImages).setOnClickListener {
+            loadMediaCategory("images")
+        }
+
+        findViewById<Button>(R.id.btnCategoryVideos).setOnClickListener {
+            loadMediaCategory("videos")
+        }
+
+        findViewById<Button>(R.id.btnCategoryAudio).setOnClickListener {
+            loadMediaCategory("audio")
+        }
+
+        findViewById<Button>(R.id.btnCategoryDocuments).setOnClickListener {
+            pickExplorerDocuments.launch(arrayOf(
+                "application/pdf",
+                "application/msword",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "application/vnd.ms-excel",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "text/plain",
+                "application/*"
+            ))
+        }
+
+        findViewById<Button>(R.id.btnCategoryApps).setOnClickListener {
+            loadInstalledApps()
+        }
+
+        findViewById<Button>(R.id.btnCategoryAll).setOnClickListener {
+            loadAllMedia()
+        }
+
+        btnSendSelected.setOnClickListener {
+            if (selectedItems.isEmpty()) {
+                toast("Sélectionne d'abord des fichiers.")
+            } else if (peers.isEmpty()) {
+                toast("Connecte d'abord un téléphone.")
+            } else {
+                sendFiles(selectedItems.values.toList())
+            }
+        }
+
+        updateSelectionCount()
         updateUi()
     }
 
@@ -242,9 +320,334 @@ class MainActivity : AppCompatActivity() {
             action()
         } else {
             afterPermissions = action
-            permissionLauncher.launch(
-                arrayOf(Manifest.permission.CAMERA)
+            permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA))
+        }
+    }
+
+    private fun ensureMediaPermission(category: String, action: () -> Unit) {
+        val permissions = when {
+            Build.VERSION.SDK_INT >= 33 -> when (category) {
+                "images" -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
+                "videos" -> arrayOf(Manifest.permission.READ_MEDIA_VIDEO)
+                "audio" -> arrayOf(Manifest.permission.READ_MEDIA_AUDIO)
+                else -> arrayOf(
+                    Manifest.permission.READ_MEDIA_IMAGES,
+                    Manifest.permission.READ_MEDIA_VIDEO,
+                    Manifest.permission.READ_MEDIA_AUDIO
+                )
+            }
+
+            else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+
+        val missing = permissions.filter {
+            ContextCompat.checkSelfPermission(
+                this, it
+            ) != PackageManager.PERMISSION_GRANTED
+        }
+
+        if (missing.isEmpty()) {
+            action()
+        } else {
+            afterPermissions = action
+            permissionLauncher.launch(missing.toTypedArray())
+        }
+    }
+
+    // EXPLORATEUR DE FICHIERS
+
+    private fun loadMediaCategory(category: String) {
+        ensureMediaPermission(category) {
+            thread {
+                val items = queryMedia(category)
+                runOnUiThread {
+                    currentExplorerItems = items
+                    renderExplorer()
+                }
+            }
+        }
+    }
+
+    private fun loadAllMedia() {
+        ensureMediaPermission("all") {
+            thread {
+                val items = queryMedia("all")
+                runOnUiThread {
+                    currentExplorerItems = items
+                    renderExplorer()
+                }
+            }
+        }
+    }
+
+    private fun queryMedia(category: String): List<ExplorerItem> {
+        val items = mutableListOf<ExplorerItem>()
+
+        try {
+            if (category == "images" || category == "all") {
+                queryCollection(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    arrayOf(
+                        MediaStore.Images.Media._ID,
+                        MediaStore.Images.Media.DISPLAY_NAME
+                    ),
+                    items
+                )
+            }
+
+            if (category == "videos" || category == "all") {
+                queryCollection(
+                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                    arrayOf(
+                        MediaStore.Video.Media._ID,
+                        MediaStore.Video.Media.DISPLAY_NAME
+                    ),
+                    items
+                )
+            }
+
+            if (category == "audio" || category == "all") {
+                queryCollection(
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    arrayOf(
+                        MediaStore.Audio.Media._ID,
+                        MediaStore.Audio.Media.DISPLAY_NAME
+                    ),
+                    items
+                )
+            }
+        } catch (e: Exception) {
+            runOnUiThread {
+                toast("Erreur de lecture des fichiers : ${e.message}")
+            }
+        }
+
+        return items.distinctBy { it.uri.toString() }
+    }
+
+    private fun queryCollection(
+        collection: Uri,
+        projection: Array<String>,
+        result: MutableList<ExplorerItem>
+    ) {
+        contentResolver.query(
+            collection,
+            projection,
+            null,
+            null,
+            "${MediaStore.MediaColumns.DATE_ADDED} DESC"
+        )?.use { cursor ->
+
+            val idIndex = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
+            val nameIndex =
+                cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+
+            while (cursor.moveToNext()) {
+                if (idIndex < 0) continue
+
+                val id = cursor.getLong(idIndex)
+                val name = if (nameIndex >= 0) {
+                    cursor.getString(nameIndex) ?: "Fichier"
+                } else {
+                    "Fichier"
+                }
+
+                val uri = Uri.withAppendedPath(collection, id.toString())
+                result.add(ExplorerItem(name, uri))
+            }
+        }
+    }
+
+    private fun loadInstalledApps() {
+        thread {
+            val items = mutableListOf<ExplorerItem>()
+
+            try {
+                @Suppress("DEPRECATION")
+                val apps = packageManager.getInstalledApplications(
+                    PackageManager.GET_META_DATA
+                )
+
+                for (app in apps) {
+                    val launchIntent =
+                        packageManager.getLaunchIntentForPackage(app.packageName)
+
+                    if (launchIntent != null && app.packageName != packageName) {
+                        val label = packageManager
+                            .getApplicationLabel(app)
+                            .toString()
+
+                        items.add(
+                            ExplorerItem(
+                                name = label,
+                                appPackage = app.packageName,
+                                description = "Application Android"
+                            )
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    toast("Impossible de lire les applications installées.")
+                }
+            }
+
+            runOnUiThread {
+                currentExplorerItems = items.sortedBy { it.name.lowercase() }
+                renderExplorer()
+            }
+        }
+    }
+
+    private fun renderExplorer() {
+        explorerList.removeAllViews()
+
+        tvExplorerCount.text =
+            "${currentExplorerItems.size} élément(s) affiché(s)"
+
+        tvExplorerEmpty.visibility =
+            if (currentExplorerItems.isEmpty()) View.VISIBLE else View.GONE
+
+        for (item in currentExplorerItems) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(12, 10, 12, 10)
+            }
+
+            val checkBox = CheckBox(this).apply {
+                text = item.name
+                textSize = 15f
+                isChecked = item.uri?.let {
+                    selectedItems.containsKey(it.toString())
+                } ?: false
+            }
+
+            val details = TextView(this).apply {
+                text = item.description.ifBlank {
+                    item.uri?.let { formatBytes(getFileSize(it)) } ?: "Fichier"
+                }
+                textSize = 12f
+                setPadding(8, 0, 0, 0)
+            }
+
+            val textContainer = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(checkBox)
+                addView(details)
+            }
+
+            row.addView(
+                textContainer,
+                LinearLayout.LayoutParams(
+                    0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    1f
+                )
             )
+
+            checkBox.setOnCheckedChangeListener { _, checked ->
+                if (checked) {
+                    val uri = item.uri ?: createApplicationApk(item.appPackage)
+
+                    if (uri != null) {
+                        selectedItems[uri.toString()] = uri
+                    } else {
+                        checkBox.isChecked = false
+                        toast("Impossible de préparer cette application.")
+                    }
+                } else {
+                    item.uri?.let { selectedItems.remove(it.toString()) }
+
+                    if (item.appPackage != null) {
+                        selectedItems.entries.removeAll { entry ->
+                            entry.key.contains(item.appPackage, ignoreCase = true)
+                        }
+                    }
+                }
+
+                updateSelectionCount()
+            }
+
+            explorerList.addView(row)
+
+            val divider = View(this).apply {
+                setBackgroundColor(0xFFE0E0E0.toInt())
+            }
+
+            explorerList.addView(
+                divider,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    1
+                )
+            )
+        }
+    }
+
+    private fun updateSelectionCount() {
+        tvSelectedCount.text =
+            "${selectedItems.size} fichier(s) sélectionné(s)"
+
+        btnSendSelected.isEnabled =
+            selectedItems.isNotEmpty() && peers.isNotEmpty()
+    }
+
+    private fun getFileSize(uri: Uri): Long {
+        return try {
+            contentResolver.openFileDescriptor(uri, "r")?.use {
+                it.statSize.coerceAtLeast(0)
+            } ?: 0L
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
+    private fun createApplicationApk(packageName: String?): Uri? {
+        if (packageName == null) return null
+
+        if (Build.VERSION.SDK_INT < 29) {
+            toast("Le partage des applications nécessite Android 10 ou supérieur.")
+            return null
+        }
+
+        return try {
+            val appInfo = packageManager.getApplicationInfo(packageName, 0)
+            val source = File(appInfo.sourceDir)
+            val label = packageManager.getApplicationLabel(appInfo)
+                .toString()
+                .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, "$label.apk")
+                put(MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive")
+                put(
+                    MediaStore.Downloads.RELATIVE_PATH,
+                    Environment.DIRECTORY_DOWNLOADS + "/SalonShare"
+                )
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+
+            val uri = contentResolver.insert(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                values
+            ) ?: return null
+
+            contentResolver.openOutputStream(uri)?.use { output ->
+                source.inputStream().use { input ->
+                    input.copyTo(output)
+                }
+            }
+
+            val done = ContentValues().apply {
+                put(MediaStore.Downloads.IS_PENDING, 0)
+            }
+
+            contentResolver.update(uri, done, null, null)
+            uri
+        } catch (e: Exception) {
+            toast("Erreur de préparation de l'application : ${e.message}")
+            null
         }
     }
 
@@ -405,10 +808,7 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     startActivity(
-                        Intent.createChooser(
-                            intent,
-                            "Partager le code du salon"
-                        )
+                        Intent.createChooser(intent, "Partager le code du salon")
                     )
                 }
                 .setNegativeButton("Fermer le salon") { _, _ ->
@@ -593,12 +993,7 @@ class MainActivity : AppCompatActivity() {
 
                     val filePayload = Payload.fromFile(pfd)
 
-                    val transfer = Transfer(
-                        true,
-                        peerName,
-                        name
-                    )
-
+                    val transfer = Transfer(true, peerName, name)
                     transfers[filePayload.id] = transfer
 
                     val header = Payload.fromBytes(
@@ -641,7 +1036,6 @@ class MainActivity : AppCompatActivity() {
                     if (id != null) {
                         val name = text.substring(separator + 1)
                         receivedNames[id] = name
-
                         transfers[id]?.name = name
                     }
                 }
@@ -712,10 +1106,7 @@ class MainActivity : AppCompatActivity() {
 
                 PayloadTransferUpdate.Status.FAILURE,
                 PayloadTransferUpdate.Status.CANCELED -> {
-                    if (transfer != null) {
-                        transfer.state = 2
-                    }
-
+                    if (transfer != null) transfer.state = 2
                     incoming.remove(update.payloadId)
                 }
 
@@ -735,8 +1126,13 @@ class MainActivity : AppCompatActivity() {
                 ParcelFileDescriptor.AutoCloseInputStream(pfd).use { input ->
 
                     if (Build.VERSION.SDK_INT >= 29) {
+                        val safeName = name.replace(
+                            Regex("[\\\\/:*?\"<>|]"),
+                            "_"
+                        )
+
                         val values = ContentValues().apply {
-                            put(MediaStore.Downloads.DISPLAY_NAME, name)
+                            put(MediaStore.Downloads.DISPLAY_NAME, safeName)
                             put(
                                 MediaStore.Downloads.RELATIVE_PATH,
                                 Environment.DIRECTORY_DOWNLOADS + "/SalonShare"
@@ -772,7 +1168,12 @@ class MainActivity : AppCompatActivity() {
 
                         directory.mkdirs()
 
-                        FileOutputStream(File(directory, name)).use { output ->
+                        val safeName = name.replace(
+                            Regex("[\\\\/:*?\"<>|]"),
+                            "_"
+                        )
+
+                        FileOutputStream(File(directory, safeName)).use { output ->
                             input.copyTo(output)
                         }
                     }
@@ -814,6 +1215,7 @@ class MainActivity : AppCompatActivity() {
             peers.values.joinToString("\n") { "• $it" }
         }
 
+        updateSelectionCount()
         refreshTransfers()
     }
 
