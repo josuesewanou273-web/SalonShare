@@ -2,7 +2,7 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/ss_background"
+    android:background="#F3F6FC"
     android:fillViewport="true"
     android:clipToPadding="false">
 
@@ -11,94 +11,117 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:paddingStart="20dp"
-        android:paddingTop="18dp"
+        android:paddingTop="22dp"
         android:paddingEnd="20dp"
-        android:paddingBottom="28dp">
+        android:paddingBottom="32dp">
 
+        <!-- EN-TETE -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingBottom="20dp">
+            android:paddingBottom="22dp">
 
-            <TextView
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="SalonShare"
-                android:textColor="@color/ss_navy"
-                android:textSize="27sp"
-                android:fontFamily="sans"
-                android:textStyle="bold" />
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="SalonShare"
+                    android:textColor="#142B55"
+                    android:textSize="29sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="PARTAGEZ SANS LIMITES"
+                    android:textColor="#71819B"
+                    android:textSize="10sp"
+                    android:letterSpacing="0.12"
+                    android:textStyle="bold" />
+            </LinearLayout>
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_pill"
-                android:paddingStart="12dp"
-                android:paddingTop="7dp"
-                android:paddingEnd="12dp"
-                android:paddingBottom="7dp"
-                android:text="●  PARTAGE RAPIDE"
+                android:paddingStart="13dp"
+                android:paddingTop="9dp"
+                android:paddingEnd="13dp"
+                android:paddingBottom="9dp"
+                android:text="● CONNECTÉ"
                 android:textColor="@color/ss_blue"
                 android:textSize="10sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
+        <!-- BANNIERE PRINCIPALE -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_hero"
             android:orientation="vertical"
-            android:padding="22dp">
+            android:padding="24dp">
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Vos fichiers.
-En un instant."
+                android:text="Le partage de fichiers, réinventé."
                 android:textColor="@android:color/white"
-                android:textSize="30sp"
-                android:lineSpacingExtra="1dp"
+                android:textSize="27sp"
+                android:lineSpacingExtra="2dp"
                 android:textStyle="bold" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="Partagez directement entre téléphones à proximité."
+                android:layout_marginTop="12dp"
+                android:text="Envoyez vos photos, vidéos et documents directement aux téléphones à proximité."
                 android:textColor="#E2ECFF"
-                android:textSize="14sp" />
+                android:textSize="14sp"
+                android:lineSpacingExtra="3dp" />
 
             <TextView
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
-                android:text="SIMPLE  •  RAPIDE  •  SANS INTERNET"
-                android:textColor="#BFE8FF"
+                android:layout_marginTop="21dp"
+                android:background="#263F78"
+                android:paddingStart="13dp"
+                android:paddingTop="9dp"
+                android:paddingEnd="13dp"
+                android:paddingBottom="9dp"
+                android:text="⚡ RAPIDE  •  SANS INTERNET"
+                android:textColor="#D7ECFF"
                 android:textSize="10sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
+        <!-- ACTIONS -->
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="25dp"
-            android:text="COMMENCER"
-            android:textColor="@color/ss_muted"
+            android:layout_marginTop="28dp"
+            android:text="DÉMARRER UN PARTAGE"
+            android:textColor="#71819B"
             android:textSize="11sp"
-            android:letterSpacing="0.08"
+            android:letterSpacing="0.10"
             android:textStyle="bold" />
 
         <Button
             android:id="@+id/btnHost"
             android:layout_width="match_parent"
-            android:layout_height="58dp"
-            android:layout_marginTop="12dp"
+            android:layout_height="60dp"
+            android:layout_marginTop="14dp"
             android:background="@drawable/bg_button_blue"
             android:backgroundTint="@null"
-            android:elevation="2dp"
+            android:elevation="3dp"
             android:stateListAnimator="@null"
             android:text="＋   Créer un salon"
             android:textAllCaps="false"
@@ -109,8 +132,8 @@ En un instant."
         <Button
             android:id="@+id/btnJoin"
             android:layout_width="match_parent"
-            android:layout_height="58dp"
-            android:layout_marginTop="10dp"
+            android:layout_height="60dp"
+            android:layout_marginTop="11dp"
             android:background="@drawable/bg_button_purple"
             android:backgroundTint="@null"
             android:elevation="2dp"
@@ -120,51 +143,57 @@ En un instant."
             android:textColor="@android:color/white"
             android:textSize="16sp"
             android:textStyle="bold" />
+
         <Button
             android:id="@+id/btnScan"
             android:layout_width="match_parent"
-            android:layout_height="58dp"
-            android:layout_marginTop="10dp"
+            android:layout_height="60dp"
+            android:layout_marginTop="11dp"
             android:background="@drawable/bg_button_green"
             android:backgroundTint="@null"
+            android:elevation="2dp"
+            android:stateListAnimator="@null"
             android:text="▦   Scanner un QR code"
             android:textAllCaps="false"
             android:textColor="@android:color/white"
             android:textSize="16sp"
             android:textStyle="bold" />
+
+        <!-- STATUT -->
         <TextView
             android:id="@+id/tvStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="15dp"
+            android:layout_marginTop="17dp"
             android:background="@drawable/bg_status"
-            android:padding="15dp"
-            android:text="Choisis : créer un salon ou rejoindre un salon."
+            android:padding="16dp"
+            android:text="Choisissez une action pour commencer."
             android:textColor="@color/ss_text"
             android:textSize="13sp" />
 
+        <!-- APPAREILS -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="22dp"
             android:background="@drawable/bg_panel"
             android:orientation="vertical"
-            android:padding="17dp">
+            android:padding="19dp">
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="Appareils à proximité"
-                android:textColor="@color/ss_navy"
-                android:textSize="17sp"
+                android:textColor="#142B55"
+                android:textSize="18sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="Les salons détectés apparaîtront ici."
-                android:textColor="@color/ss_muted"
+                android:layout_marginTop="5dp"
+                android:text="Les salons disponibles apparaîtront ici."
+                android:textColor="#8290A5"
                 android:textSize="12sp" />
 
             <LinearLayout
@@ -172,39 +201,40 @@ En un instant."
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:paddingTop="8dp" />
+                android:paddingTop="12dp" />
         </LinearLayout>
 
+        <!-- APPAREILS CONNECTES -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="13dp"
+            android:layout_marginTop="14dp"
             android:background="@drawable/bg_panel"
             android:orientation="vertical"
-            android:padding="17dp">
+            android:padding="19dp">
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="Téléphones connectés"
-                android:textColor="@color/ss_navy"
-                android:textSize="17sp"
+                android:textColor="#142B55"
+                android:textSize="18sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/tvPeers"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="9dp"
+                android:layout_marginTop="11dp"
                 android:text="Aucun téléphone connecté"
-                android:textColor="@color/ss_muted"
+                android:textColor="#71819B"
                 android:textSize="13sp" />
 
             <Button
                 android:id="@+id/btnSend"
                 android:layout_width="match_parent"
-                android:layout_height="56dp"
-                android:layout_marginTop="15dp"
+                android:layout_height="58dp"
+                android:layout_marginTop="17dp"
                 android:background="@drawable/bg_button_green"
                 android:backgroundTint="@null"
                 android:enabled="false"
@@ -217,52 +247,56 @@ En un instant."
                 android:textStyle="bold" />
         </LinearLayout>
 
+        <!-- TRANSFERTS -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="13dp"
+            android:layout_marginTop="14dp"
             android:background="@drawable/bg_panel"
             android:orientation="vertical"
-            android:padding="17dp">
+            android:padding="19dp">
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="Activité des transferts"
-                android:textColor="@color/ss_navy"
-                android:textSize="17sp"
+                android:textColor="#142B55"
+                android:textSize="18sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/tvTransfers"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="9dp"
+                android:layout_marginTop="11dp"
                 android:text=""
-                android:textColor="@color/ss_text"
+                android:textColor="#42536D"
                 android:textSize="13sp" />
 
             <Button
                 android:id="@+id/btnStop"
                 android:layout_width="match_parent"
-                android:layout_height="50dp"
-                android:layout_marginTop="13dp"
+                android:layout_height="52dp"
+                android:layout_marginTop="15dp"
                 android:background="@drawable/bg_button_red"
                 android:backgroundTint="@null"
                 android:stateListAnimator="@null"
                 android:text="Quitter le salon"
                 android:textAllCaps="false"
                 android:textColor="@android:color/white"
+                android:textStyle="bold"
                 android:visibility="gone" />
         </LinearLayout>
 
+        <!-- PIED DE PAGE -->
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="22dp"
+            android:layout_marginTop="25dp"
             android:gravity="center"
             android:text="SalonShare  •  Le partage en toute simplicité"
-            android:textColor="@color/ss_muted"
+            android:textColor="#8794A8"
             android:textSize="11sp" />
+
     </LinearLayout>
 </ScrollView>
