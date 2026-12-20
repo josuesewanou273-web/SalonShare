@@ -441,63 +441,60 @@ class MainActivity : AppCompatActivity() {
         return items.distinctBy { it.uri.toString() }
     }
 
-    private fun queryCollection(
-        collection: Uri,
-        result: MutableList<ExplorerItem>,
-        kind: String
-    ) {
-        val projection = arrayOf(
-            MediaStore.MediaColumns._ID,
-            MediaStore.MediaColumns.DISPLAY_NAME
-        )
+   
+private fun queryCollection(
+    collection: Uri,
+    result: MutableList<ExplorerItem>,
+    kind: String
+) {
+    val projection = arrayOf(
+        MediaStore.MediaColumns._ID,
+        MediaStore.MediaColumns.DISPLAY_NAME
+    )
 
-        contentResolver.query(
-            collection,
-            projection,
-            null,
-            null,
-            "${MediaStore.MediaColumns.DATE_ADDED} DESC"
-        )?.use { cursor ->
+    contentResolver.query(
+        collection,
+        projection,
+        null,
+        null,
+        "${MediaStore.MediaColumns.DATE_ADDED} DESC"
+    )?.use { cursor ->
 
-            val idIndex = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
-            val nameIndex =
-                cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+        val idIndex = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
+        val nameIndex =
+            cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
 
-            if (idIndex < 0) return
+        if (idIndex < 0) return
 
-            var count = 0
+        while (cursor.moveToNext()) {
+            val id = cursor.getLong(idIndex)
 
-            while (cursor.moveToNext() && count < 100) {
-                val id = cursor.getLong(idIndex)
-
-                val name = if (nameIndex >= 0) {
-                    cursor.getString(nameIndex) ?: "Fichier"
-                } else {
-                    "Fichier"
-                }
-
-                val uri = Uri.withAppendedPath(collection, id.toString())
-
-                val description = when (kind) {
-                    "image" -> "Photo"
-                    "video" -> "Vidéo"
-                    "audio" -> "Fichier audio"
-                    else -> "Fichier"
-                }
-
-                result.add(
-                    ExplorerItem(
-                        name = name,
-                        uri = uri,
-                        description = description,
-                        kind = kind
-                    )
-                )
-
-                count++
+            val name = if (nameIndex >= 0) {
+                cursor.getString(nameIndex) ?: "Fichier"
+            } else {
+                "Fichier"
             }
+
+            val uri = Uri.withAppendedPath(collection, id.toString())
+
+            val description = when (kind) {
+                "image" -> "Photo"
+                "video" -> "Vidéo"
+                "audio" -> "Fichier audio"
+                else -> "Fichier"
+            }
+
+            result.add(
+                ExplorerItem(
+                    name = name,
+                    uri = uri,
+                    description = description,
+                    kind = kind
+                )
+            )
         }
     }
+}
 
     private fun loadInstalledApps() {
         explorerLoadId++
