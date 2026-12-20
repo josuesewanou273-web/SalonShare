@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
@@ -16,18 +17,15 @@
         android:name="android.permission.NEARBY_WIFI_DEVICES"
         android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
-<uses-permission android:name="android.permission.CAMERA" />
-    <activity
-    android:name="com.journeyapps.barcodescanner.CaptureActivity"
-    android:screenOrientation="portrait"
-    android:stateNotNeeded="true" />
-    
+    <uses-permission android:name="android.permission.CAMERA" />
+
     <application
-      android:icon="@mipmap/ic_launcher"
-android:roundIcon="@mipmap/ic_launcher"  
-         android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:allowBackup="false"
         android:label="@string/app_name"
         android:theme="@style/Theme.App">
+
         <activity
             android:name=".MainActivity"
             android:exported="true">
@@ -36,11 +34,12 @@ android:roundIcon="@mipmap/ic_launcher"
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity
-    android:name="com.journeyapps.barcodescanner.CaptureActivity"
-    android:screenOrientation="portrait"
-tools:replace="android:screenOrientation"
-    android:stateNotNeeded="true" />
-    </application>
 
+        <activity
+            android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            android:screenOrientation="portrait"
+            android:stateNotNeeded="true"
+            tools:replace="android:screenOrientation" />
+
+    </application>
 </manifest>
