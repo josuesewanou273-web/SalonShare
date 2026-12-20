@@ -1,4 +1,3 @@
-
 package com.salonshare.app
 
 import android.Manifest
@@ -57,6 +56,10 @@ class MainActivity : AppCompatActivity() {
     ) {
         var percent = 0
         var state = 0
+        var bytesTransferred = 0L
+        var totalBytes = 0L
+        var startedAt = System.currentTimeMillis()
+        var speed = 0L
     }
 
     private val serviceId = "com.salonshare.app.salon"
@@ -327,7 +330,7 @@ class MainActivity : AppCompatActivity() {
         if (!silent) setStatus("Salon quitté.")
     }
 
-    // QR CODE AMELIORE
+    // QR CODE
 
     private fun showQrCode(token: String) {
         try {
@@ -541,6 +544,25 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // OUTILS DE FORMATAGE
+
+    private fun formatBytes(bytes: Long): String {
+        if (bytes < 1024) return "$bytes o"
+
+        val kb = bytes / 1024.0
+        if (kb < 1024) return String.format("%.1f Ko", kb)
+
+        val mb = kb / 1024.0
+        if (mb < 1024) return String.format("%.1f Mo", mb)
+
+        val gb = mb / 1024.0
+        return String.format("%.2f Go", gb)
+    }
+
+    private fun formatSpeed(bytesPerSecond: Long): String {
+        return "${formatBytes(bytesPerSecond)}/s"
+    }
+
     // ENVOI DES FICHIERS
 
     private fun displayName(uri: Uri): String {
@@ -571,15 +593,20 @@ class MainActivity : AppCompatActivity() {
 
                     val filePayload = Payload.fromFile(pfd)
 
+                    val transfer = Transfer(
+                        true,
+                        peerName,
+                        name
+                    )
+
+                    transfers[filePayload.id] = transfer
+
                     val header = Payload.fromBytes(
                         "${filePayload.id}|$name".toByteArray(Charsets.UTF_8)
                     )
 
                     connections.sendPayload(endpointId, header)
                     connections.sendPayload(endpointId, filePayload)
-
-                    transfers[filePayload.id] =
-                        Transfer(true, peerName, name)
 
                 } catch (e: Exception) {
                     toast("Erreur d'envoi de $name : ${e.message}")
@@ -599,6 +626,7 @@ class MainActivity : AppCompatActivity() {
             payload: Payload
         ) {
             when (payload.type) {
+
                 Payload.Type.BYTES -> {
                     val bytes = payload.asBytes() ?: return
                     val text = String(bytes, Charsets.UTF_8)
@@ -611,7 +639,10 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     if (id != null) {
-                        receivedNames[id] = text.substring(separator + 1)
+                        val name = text.substring(separator + 1)
+                        receivedNames[id] = name
+
+                        transfers[id]?.name = name
                     }
                 }
 
@@ -621,7 +652,7 @@ class MainActivity : AppCompatActivity() {
                     transfers[payload.id] = Transfer(
                         false,
                         peers[endpointId] ?: endpointId,
-                        "fichier"
+                        receivedNames[payload.id] ?: "fichier"
                     )
 
                     refreshTransfers()
@@ -638,10 +669,25 @@ class MainActivity : AppCompatActivity() {
             val transfer = transfers[update.payloadId]
 
             when (update.status) {
+
                 PayloadTransferUpdate.Status.IN_PROGRESS -> {
-                    if (transfer != null && update.totalBytes > 0) {
-                        transfer.percent =
-                            (update.bytesTransferred * 100 / update.totalBytes).toInt()
+                    if (transfer != null) {
+                        transfer.bytesTransferred = update.bytesTransferred
+                        transfer.totalBytes = update.totalBytes
+
+                        if (update.totalBytes > 0) {
+                            transfer.percent =
+                                (update.bytesTransferred * 100 / update.totalBytes)
+                                    .toInt()
+                                    .coerceIn(0, 100)
+                        }
+
+                        val elapsed =
+                            (System.currentTimeMillis() - transfer.startedAt)
+                                .coerceAtLeast(1)
+
+                        transfer.speed =
+                            update.bytesTransferred * 1000 / elapsed
                     }
                 }
 
@@ -649,6 +695,8 @@ class MainActivity : AppCompatActivity() {
                     if (transfer != null) {
                         transfer.percent = 100
                         transfer.state = 1
+                        transfer.bytesTransferred = update.totalBytes
+                        transfer.totalBytes = update.totalBytes
                     }
 
                     val payload = incoming.remove(update.payloadId)
@@ -664,7 +712,10 @@ class MainActivity : AppCompatActivity() {
 
                 PayloadTransferUpdate.Status.FAILURE,
                 PayloadTransferUpdate.Status.CANCELED -> {
-                    if (transfer != null) transfer.state = 2
+                    if (transfer != null) {
+                        transfer.state = 2
+                    }
+
                     incoming.remove(update.payloadId)
                 }
 
@@ -767,31 +818,70 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshTransfers() {
-        tvTransfers.text = transfers.entries
-            .reversed()
-            .take(30)
-            .joinToString("\n") { (id, transfer) ->
+        tvTransfers.text = if (transfers.isEmpty()) {
+            "Aucun transfert pour le moment."
+        } else {
+            transfers.entries
+                .toList()
+                .asReversed()
+                .take(30)
+                .joinToString("\n\n") { (id, transfer) ->
 
-                val name = if (transfer.outgoing) {
-                    transfer.name
-                } else {
-                    receivedNames[id] ?: transfer.name
+                    val name = if (transfer.outgoing) {
+                        transfer.name
+                    } else {
+                        receivedNames[id] ?: transfer.name
+                    }
+
+                    val direction = if (transfer.outgoing) {
+                        "↑ ENVOI"
+                    } else {
+                        "↓ RÉCEPTION"
+                    }
+
+                    val status = when (transfer.state) {
+                        1 -> "✓ TRANSFERT TERMINÉ"
+                        2 -> "✕ ÉCHEC DU TRANSFERT"
+                        else -> "● TRANSFERT EN COURS"
+                    }
+
+                    val progress = if (transfer.state == 1) {
+                        "100 %"
+                    } else {
+                        "${transfer.percent} %"
+                    }
+
+                    val barLength = 15
+                    val filled = (transfer.percent * barLength / 100)
+                        .coerceIn(0, barLength)
+
+                    val progressBar =
+                        "▰".repeat(filled) + "▱".repeat(barLength - filled)
+
+                    val size = if (transfer.totalBytes > 0) {
+                        "${formatBytes(transfer.bytesTransferred)} / " +
+                            formatBytes(transfer.totalBytes)
+                    } else {
+                        formatBytes(transfer.bytesTransferred)
+                    }
+
+                    val speed = if (transfer.state == 0) {
+                        formatSpeed(transfer.speed)
+                    } else {
+                        ""
+                    }
+
+                    "$direction : $name\n" +
+                        "Appareil : ${transfer.peer}\n" +
+                        "$progressBar  $progress\n" +
+                        "Taille : $size\n" +
+                        if (transfer.state == 0) {
+                            "Vitesse : $speed\n$status"
+                        } else {
+                            status
+                        }
                 }
-
-                val arrow = if (transfer.outgoing) {
-                    "↑ $name → ${transfer.peer}"
-                } else {
-                    "↓ $name ← ${transfer.peer}"
-                }
-
-                val state = when (transfer.state) {
-                    1 -> "✔"
-                    2 -> "✖ échec"
-                    else -> "${transfer.percent} %"
-                }
-
-                "$arrow  $state"
-            }
+        }
     }
 
     private fun setStatus(text: String) {
