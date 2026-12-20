@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ss_background">#F3F6FC</color>
+    <color name="ss_navy">#142B55</color>
+    <color name="ss_blue">#246BFD</color>
+    <color name="ss_text">#334563</color>
+    <color name="ss_muted">#7B8AA5</color>
+</resources>
