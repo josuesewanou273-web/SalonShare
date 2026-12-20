@@ -1,0 +1,32 @@
+SALONSHARE - COMMENT OBTENIR L'APPLICATION (sans installer Android Studio)
+==========================================================================
+
+CE QUE FAIT L'APP
+- Un telephone cree un "salon" (le hub). Les autres telephones le rejoignent.
+- Le hub envoie des fichiers a TOUS les telephones en meme temps.
+- Tous les telephones peuvent envoyer au hub en meme temps.
+- Marche sans internet (Bluetooth + Wi-Fi direct). Android seulement.
+
+ETAPES (tout est gratuit)
+1. Cree un compte gratuit sur github.com
+2. Clique sur "+" (en haut a droite) > "New repository".
+   Nom : SalonShare. Choisis "Public". Clique "Create repository".
+3. Decompresse ce fichier ZIP sur ton ordinateur.
+4. Dans ton depot GitHub, clique "uploading an existing file" et glisse-depose
+   TOUS les fichiers et dossiers decompresses (y compris le dossier .github
+   s'il apparait). Clique "Commit changes".
+   -> Si le dossier .github n'a pas ete envoye : clique "Add file" > "Create new file",
+      ecris comme nom  .github/workflows/build.yml  et colle le contenu du fichier
+      build.yml de ce ZIP.
+5. Clique sur l'onglet "Actions". Une tache "Build APK" demarre toute seule.
+   Attends quelques minutes jusqu'a la coche verte.
+6. Clique sur la tache terminee, descends jusqu'a "Artifacts" et telecharge
+   "SalonShare-apk". Decompresse : tu obtiens app-debug.apk.
+7. Envoie app-debug.apk a 3 telephones Android (WhatsApp, Bluetooth, cable...).
+   Installe-le (autorise "sources inconnues" si Android le demande).
+8. Sur un telephone : "Creer un salon". Sur les autres : "Rejoindre un salon".
+   Accepte la connexion si le code affiche est le meme. Puis envoie des fichiers.
+
+SI LA TACHE EST ROUGE (echec)
+Clique dessus, ouvre l'etape en erreur, copie le message d'erreur et envoie-le
+moi : je corrige le code et tu refais l'etape 4.
