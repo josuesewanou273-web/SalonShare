@@ -1,8 +1,10 @@
+
 package com.salonshare.app
 
 import android.Manifest
 import android.content.ContentValues
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -13,6 +15,7 @@ import android.provider.OpenableColumns
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -33,44 +36,51 @@ import com.google.android.gms.nearby.connection.Payload
 import com.google.android.gms.nearby.connection.PayloadCallback
 import com.google.android.gms.nearby.connection.PayloadTransferUpdate
 import com.google.android.gms.nearby.connection.Strategy
+import com.google.zxing.BarcodeFormat
+import com.journeyapps.barcodescanner.BarcodeEncoder
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import java.io.File
 import java.io.FileOutputStream
+import java.util.UUID
 import kotlin.concurrent.thread
 
-/**
- * SalonShare : un telephone cree un "salon" (le hub), les autres le rejoignent.
- * - Le hub peut envoyer des fichiers a TOUS les telephones en meme temps.
- * - Tous les telephones peuvent envoyer au hub en meme temps.
- * Technique : Nearby Connections, strategie P2P_STAR (1 hub, N telephones).
- */
 class MainActivity : AppCompatActivity() {
 
     private enum class Role { NONE, HUB, SPOKE }
 
-    private class Transfer(val outgoing: Boolean, val peer: String, var name: String) {
+    private class Transfer(
+        val outgoing: Boolean,
+        val peer: String,
+        var name: String
+    ) {
         var percent = 0
-        var state = 0 // 0 = en cours, 1 = termine, 2 = echec
+        var state = 0
     }
 
     private val serviceId = "com.salonshare.app.salon"
     private val strategy = Strategy.P2P_STAR
     private val myName = "${Build.MODEL} #${(10..99).random()}"
 
+    private var salonToken: String? = null
+    private var qrTargetToken: String? = null
+
     private lateinit var connections: ConnectionsClient
     private var role = Role.NONE
 
-    private val peers = LinkedHashMap<String, String>()        // endpointId -> nom
-    private val pendingNames = HashMap<String, String>()       // endpointId -> nom (avant acceptation)
-    private val foundSalons = LinkedHashMap<String, String>()  // endpointId -> nom du salon
-    private val transfers = LinkedHashMap<Long, Transfer>()    // payloadId -> transfert
-    private val incoming = HashMap<Long, Payload>()            // fichiers en cours de reception
-    private val receivedNames = HashMap<Long, String>()        // payloadId -> nom de fichier recu
+    private val peers = LinkedHashMap<String, String>()
+    private val pendingNames = HashMap<String, String>()
+    private val foundSalons = LinkedHashMap<String, String>()
+    private val transfers = LinkedHashMap<Long, Transfer>()
+    private val incoming = HashMap<Long, Payload>()
+    private val receivedNames = HashMap<Long, String>()
 
     private lateinit var tvStatus: TextView
     private lateinit var tvPeers: TextView
     private lateinit var tvTransfers: TextView
     private lateinit var btnHost: Button
     private lateinit var btnJoin: Button
+    private lateinit var btnScan: Button
     private lateinit var btnSend: Button
     private lateinit var btnStop: Button
     private lateinit var foundList: LinearLayout
@@ -78,17 +88,47 @@ class MainActivity : AppCompatActivity() {
     private var afterPermissions: (() -> Unit)? = null
 
     private val permissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        registerForActivityResult(
+            ActivityResultContracts.RequestMultiplePermissions()
+        ) { result ->
             if (result.values.all { it }) {
                 afterPermissions?.invoke()
             } else {
-                toast("Permissions refusées : l'application ne peut pas fonctionner sans elles.")
+                toast("Permission refusée.")
             }
             afterPermissions = null
         }
 
+    private val qrScanner =
+        registerForActivityResult(ScanContract()) { result ->
+            val contents = result.contents
+
+            if (contents == null) {
+                toast("Scan annulé.")
+                return@registerForActivityResult
+            }
+
+            if (!contents.startsWith("SALONSHARE:")) {
+                toast("Ce QR code n'est pas un code SalonShare.")
+                return@registerForActivityResult
+            }
+
+            val token = contents.removePrefix("SALONSHARE:").trim()
+
+            if (token.length != 8) {
+                toast("QR code invalide.")
+                return@registerForActivityResult
+            }
+
+            ensurePermissions {
+                startSpoke(token)
+            }
+        }
+
     private val pickFiles =
-        registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        registerForActivityResult(
+            ActivityResultContracts.OpenMultipleDocuments()
+        ) { uris ->
             if (uris.isNotEmpty()) sendFiles(uris)
         }
 
@@ -104,14 +144,38 @@ class MainActivity : AppCompatActivity() {
         tvTransfers = findViewById(R.id.tvTransfers)
         btnHost = findViewById(R.id.btnHost)
         btnJoin = findViewById(R.id.btnJoin)
+        btnScan = findViewById(R.id.btnScan)
         btnSend = findViewById(R.id.btnSend)
         btnStop = findViewById(R.id.btnStop)
         foundList = findViewById(R.id.foundList)
 
-        btnHost.setOnClickListener { ensurePermissions { startHub() } }
-        btnJoin.setOnClickListener { ensurePermissions { startSpoke() } }
-        btnSend.setOnClickListener { pickFiles.launch(arrayOf("*/*")) }
-        btnStop.setOnClickListener { leave(false) }
+        btnHost.setOnClickListener {
+            ensurePermissions { startHub() }
+        }
+
+        btnJoin.setOnClickListener {
+            ensurePermissions { startSpoke() }
+        }
+
+        btnScan.setOnClickListener {
+            ensureCameraPermission {
+                val options = ScanOptions().apply {
+                    setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                    setPrompt("Scanne le QR code du salon")
+                    setBeepEnabled(false)
+                    setOrientationLocked(false)
+                }
+                qrScanner.launch(options)
+            }
+        }
+
+        btnSend.setOnClickListener {
+            pickFiles.launch(arrayOf("*/*"))
+        }
+
+        btnStop.setOnClickListener {
+            leave(false)
+        }
 
         updateUi()
     }
@@ -123,7 +187,7 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    // ------------------------------------------------------------------ Permissions
+    // PERMISSIONS
 
     private fun requiredPermissions(): Array<String> = when {
         Build.VERSION.SDK_INT >= 33 -> arrayOf(
@@ -132,13 +196,17 @@ class MainActivity : AppCompatActivity() {
             Manifest.permission.BLUETOOTH_CONNECT,
             Manifest.permission.NEARBY_WIFI_DEVICES
         )
+
         Build.VERSION.SDK_INT >= 31 -> arrayOf(
             Manifest.permission.BLUETOOTH_SCAN,
             Manifest.permission.BLUETOOTH_ADVERTISE,
             Manifest.permission.BLUETOOTH_CONNECT,
             Manifest.permission.ACCESS_FINE_LOCATION
         )
-        Build.VERSION.SDK_INT >= 29 -> arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+
+        Build.VERSION.SDK_INT >= 29 ->
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+
         else -> arrayOf(
             Manifest.permission.ACCESS_COARSE_LOCATION,
             Manifest.permission.WRITE_EXTERNAL_STORAGE
@@ -147,8 +215,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun ensurePermissions(action: () -> Unit) {
         val missing = requiredPermissions().filter {
-            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+            ContextCompat.checkSelfPermission(
+                this, it
+            ) != PackageManager.PERMISSION_GRANTED
         }
+
         if (missing.isEmpty()) {
             action()
         } else {
@@ -157,35 +228,81 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ------------------------------------------------------------------ Salon (hub / telephones)
+    private fun ensureCameraPermission(action: () -> Unit) {
+        if (
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.CAMERA
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            action()
+        } else {
+            afterPermissions = action
+            permissionLauncher.launch(
+                arrayOf(Manifest.permission.CAMERA)
+            )
+        }
+    }
+
+    // CREATION ET RECHERCHE DES SALONS
 
     private fun startHub() {
         leave(true)
+
         role = Role.HUB
-        val options = AdvertisingOptions.Builder().setStrategy(strategy).build()
-        connections.startAdvertising(myName, serviceId, lifecycleCallback, options)
-            .addOnSuccessListener {
-                setStatus("Salon ouvert sous le nom « $myName ». Les autres téléphones peuvent le rejoindre.")
-            }
-            .addOnFailureListener { e ->
-                role = Role.NONE
-                setStatus("Impossible d'ouvrir le salon : ${e.message}")
-                updateUi()
-            }
+        val token = UUID.randomUUID().toString().replace("-", "").take(8)
+        salonToken = token
+
+        val advertisedName = "${myName.take(18)}|$token"
+        val options = AdvertisingOptions.Builder()
+            .setStrategy(strategy)
+            .build()
+
+        connections.startAdvertising(
+            advertisedName,
+            serviceId,
+            lifecycleCallback,
+            options
+        ).addOnSuccessListener {
+            setStatus("Salon ouvert. Partage ton QR code.")
+            showQrCode(token)
+        }.addOnFailureListener { e ->
+            role = Role.NONE
+            salonToken = null
+            setStatus("Impossible d'ouvrir le salon : ${e.message}")
+            updateUi()
+        }
+
         updateUi()
     }
 
-    private fun startSpoke() {
+    private fun startSpoke(qrToken: String? = null) {
         leave(true)
+
         role = Role.SPOKE
-        val options = DiscoveryOptions.Builder().setStrategy(strategy).build()
-        connections.startDiscovery(serviceId, discoveryCallback, options)
-            .addOnSuccessListener { setStatus("Recherche de salons à proximité...") }
-            .addOnFailureListener { e ->
-                role = Role.NONE
-                setStatus("Impossible de chercher des salons : ${e.message}")
-                updateUi()
+        qrTargetToken = qrToken
+
+        val options = DiscoveryOptions.Builder()
+            .setStrategy(strategy)
+            .build()
+
+        connections.startDiscovery(
+            serviceId,
+            discoveryCallback,
+            options
+        ).addOnSuccessListener {
+            if (qrToken == null) {
+                setStatus("Recherche de salons à proximité...")
+            } else {
+                setStatus("Recherche du salon correspondant au QR code...")
             }
+        }.addOnFailureListener { e ->
+            role = Role.NONE
+            qrTargetToken = null
+            setStatus("Impossible de chercher des salons : ${e.message}")
+            updateUi()
+        }
+
         updateUi()
     }
 
@@ -193,19 +310,85 @@ class MainActivity : AppCompatActivity() {
         connections.stopAdvertising()
         connections.stopDiscovery()
         connections.stopAllEndpoints()
+
         peers.clear()
         pendingNames.clear()
         foundSalons.clear()
         incoming.clear()
+
+        salonToken = null
+        qrTargetToken = null
         role = Role.NONE
+
         renderFound()
         updateUi()
+
         if (!silent) setStatus("Salon quitté.")
     }
 
+    // QR CODE
+
+    private fun showQrCode(token: String) {
+        try {
+            val bitmap: Bitmap = BarcodeEncoder().encodeBitmap(
+                "SALONSHARE:$token",
+                BarcodeFormat.QR_CODE,
+                700,
+                700
+            )
+
+            val image = ImageView(this).apply {
+                setImageBitmap(bitmap)
+                adjustViewBounds = true
+                setPadding(30, 20, 30, 20)
+            }
+
+            AlertDialog.Builder(this)
+                .setTitle("Ton salon SalonShare")
+                .setMessage("Fais scanner ce QR code pour rejoindre ton salon.")
+                .setView(image)
+                .setPositiveButton("Fermer", null)
+                .show()
+
+        } catch (e: Exception) {
+            toast("Impossible de créer le QR code : ${e.message}")
+        }
+    }
+
+    // DECOUVERTE
+
     private val discoveryCallback = object : EndpointDiscoveryCallback() {
-        override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) {
-            foundSalons[endpointId] = info.endpointName
+
+        override fun onEndpointFound(
+            endpointId: String,
+            info: DiscoveredEndpointInfo
+        ) {
+            val target = qrTargetToken
+
+            if (target != null) {
+                val foundToken = info.endpointName.substringAfterLast("|")
+
+                if (foundToken == target) {
+                    qrTargetToken = null
+                    connections.stopDiscovery()
+
+                    setStatus("Salon trouvé. Connexion en cours...")
+
+                    connections.requestConnection(
+                        myName,
+                        endpointId,
+                        lifecycleCallback
+                    ).addOnFailureListener { e ->
+                        toast("Échec de la connexion : ${e.message}")
+                    }
+                }
+
+                return
+            }
+
+            foundSalons[endpointId] =
+                info.endpointName.substringBefore("|")
+
             renderFound()
         }
 
@@ -217,22 +400,38 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderFound() {
         foundList.removeAllViews()
+
         for ((endpointId, name) in foundSalons) {
-            val b = Button(this)
-            b.text = "Rejoindre le salon de « $name »"
-            b.setOnClickListener {
-                connections.requestConnection(myName, endpointId, lifecycleCallback)
-                    .addOnFailureListener { e -> toast("Échec de la demande : ${e.message}") }
+            val button = Button(this)
+            button.text = "Rejoindre le salon de « $name »"
+
+            button.setOnClickListener {
+                connections.requestConnection(
+                    myName,
+                    endpointId,
+                    lifecycleCallback
+                ).addOnFailureListener { e ->
+                    toast("Échec de la demande : ${e.message}")
+                }
             }
-            foundList.addView(b)
+
+            foundList.addView(button)
         }
     }
 
+    // CONNEXIONS
+
     private val lifecycleCallback = object : ConnectionLifecycleCallback() {
-        override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
-            pendingNames[endpointId] = info.endpointName
+
+        override fun onConnectionInitiated(
+            endpointId: String,
+            info: ConnectionInfo
+        ) {
+            val name = info.endpointName.substringBefore("|")
+            pendingNames[endpointId] = name
+
             AlertDialog.Builder(this@MainActivity)
-                .setTitle("Connexion avec ${info.endpointName}")
+                .setTitle("Connexion avec $name")
                 .setMessage(
                     "Vérifie que ce code est identique sur les deux téléphones :\n\n" +
                         info.authenticationDigits
@@ -248,10 +447,15 @@ class MainActivity : AppCompatActivity() {
                 .show()
         }
 
-        override fun onConnectionResult(endpointId: String, result: ConnectionResolution) {
+        override fun onConnectionResult(
+            endpointId: String,
+            result: ConnectionResolution
+        ) {
             val name = pendingNames.remove(endpointId) ?: endpointId
+
             if (result.status.isSuccess) {
                 peers[endpointId] = name
+
                 if (role == Role.SPOKE) {
                     connections.stopDiscovery()
                     foundSalons.clear()
@@ -263,6 +467,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 toast("Connexion impossible avec $name")
             }
+
             updateUi()
         }
 
@@ -273,13 +478,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ------------------------------------------------------------------ Envoi
+    // ENVOI DES FICHIERS
 
     private fun displayName(uri: Uri): String {
-        contentResolver.query(uri, null, null, null, null)?.use { c ->
-            val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (i >= 0 && c.moveToFirst()) return c.getString(i)
+        contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+
+            if (index >= 0 && cursor.moveToFirst()) {
+                return cursor.getString(index)
+            }
         }
+
         return "fichier_${System.currentTimeMillis()}"
     }
 
@@ -288,82 +497,129 @@ class MainActivity : AppCompatActivity() {
             toast("Aucun téléphone connecté.")
             return
         }
+
         for (uri in uris) {
             val name = displayName(uri)
-            // Un envoi separe par telephone : tous partent en parallele.
+
             for ((endpointId, peerName) in peers.entries.toList()) {
                 try {
-                    val pfd = contentResolver.openFileDescriptor(uri, "r") ?: continue
+                    val pfd = contentResolver.openFileDescriptor(uri, "r")
+                        ?: continue
+
                     val filePayload = Payload.fromFile(pfd)
-                    val header = Payload.fromBytes("${filePayload.id}|$name".toByteArray(Charsets.UTF_8))
+
+                    val header = Payload.fromBytes(
+                        "${filePayload.id}|$name".toByteArray(Charsets.UTF_8)
+                    )
+
                     connections.sendPayload(endpointId, header)
                     connections.sendPayload(endpointId, filePayload)
-                    transfers[filePayload.id] = Transfer(true, peerName, name)
+
+                    transfers[filePayload.id] =
+                        Transfer(true, peerName, name)
+
                 } catch (e: Exception) {
                     toast("Erreur d'envoi de $name : ${e.message}")
                 }
             }
         }
+
         refreshTransfers()
     }
 
-    // ------------------------------------------------------------------ Reception
+    // RECEPTION DES FICHIERS
 
     private val payloadCallback = object : PayloadCallback() {
-        override fun onPayloadReceived(endpointId: String, payload: Payload) {
+
+        override fun onPayloadReceived(
+            endpointId: String,
+            payload: Payload
+        ) {
             when (payload.type) {
                 Payload.Type.BYTES -> {
                     val bytes = payload.asBytes() ?: return
                     val text = String(bytes, Charsets.UTF_8)
-                    val sep = text.indexOf('|')
-                    val id = if (sep > 0) text.substring(0, sep).toLongOrNull() else null
-                    if (id != null) receivedNames[id] = text.substring(sep + 1)
+                    val separator = text.indexOf('|')
+
+                    val id = if (separator > 0) {
+                        text.substring(0, separator).toLongOrNull()
+                    } else {
+                        null
+                    }
+
+                    if (id != null) {
+                        receivedNames[id] = text.substring(separator + 1)
+                    }
                 }
+
                 Payload.Type.FILE -> {
                     incoming[payload.id] = payload
-                    transfers[payload.id] =
-                        Transfer(false, peers[endpointId] ?: endpointId, "fichier")
+
+                    transfers[payload.id] = Transfer(
+                        false,
+                        peers[endpointId] ?: endpointId,
+                        "fichier"
+                    )
+
                     refreshTransfers()
                 }
+
                 else -> {}
             }
         }
 
-        override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) {
-            val t = transfers[update.payloadId]
+        override fun onPayloadTransferUpdate(
+            endpointId: String,
+            update: PayloadTransferUpdate
+        ) {
+            val transfer = transfers[update.payloadId]
+
             when (update.status) {
                 PayloadTransferUpdate.Status.IN_PROGRESS -> {
-                    if (t != null && update.totalBytes > 0) {
-                        t.percent = (update.bytesTransferred * 100 / update.totalBytes).toInt()
+                    if (transfer != null && update.totalBytes > 0) {
+                        transfer.percent =
+                            (update.bytesTransferred * 100 / update.totalBytes).toInt()
                     }
                 }
+
                 PayloadTransferUpdate.Status.SUCCESS -> {
-                    if (t != null) {
-                        t.percent = 100
-                        t.state = 1
+                    if (transfer != null) {
+                        transfer.percent = 100
+                        transfer.state = 1
                     }
+
                     val payload = incoming.remove(update.payloadId)
+
                     if (payload != null) {
-                        saveReceived(payload, receivedNames[update.payloadId] ?: "recu_${update.payloadId}")
+                        saveReceived(
+                            payload,
+                            receivedNames[update.payloadId]
+                                ?: "recu_${update.payloadId}"
+                        )
                     }
                 }
+
                 PayloadTransferUpdate.Status.FAILURE,
                 PayloadTransferUpdate.Status.CANCELED -> {
-                    if (t != null) t.state = 2
+                    if (transfer != null) transfer.state = 2
                     incoming.remove(update.payloadId)
                 }
+
                 else -> {}
             }
+
             refreshTransfers()
         }
     }
 
-    /** Copie le fichier recu dans Telechargements/SalonShare avec son vrai nom. */
     private fun saveReceived(payload: Payload, name: String) {
-        val pfd: ParcelFileDescriptor = payload.asFile()?.asParcelFileDescriptor() ?: return
+        val pfd: ParcelFileDescriptor =
+            payload.asFile()?.asParcelFileDescriptor() ?: return
+
         thread {
             try {
                 ParcelFileDescriptor.AutoCloseInputStream(pfd).use { input ->
+
                     if (Build.VERSION.SDK_INT >= 29) {
                         val values = ContentValues().apply {
                             put(MediaStore.Downloads.DISPLAY_NAME, name)
@@ -373,59 +629,106 @@ class MainActivity : AppCompatActivity() {
                             )
                             put(MediaStore.Downloads.IS_PENDING, 1)
                         }
-                        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                            ?: throw IllegalStateException("Impossible de créer le fichier")
-                        contentResolver.openOutputStream(uri)!!.use { out -> input.copyTo(out) }
-                        val done = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+
+                        val uri = contentResolver.insert(
+                            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                            values
+                        ) ?: throw IllegalStateException(
+                            "Impossible de créer le fichier"
+                        )
+
+                        contentResolver.openOutputStream(uri)!!.use { output ->
+                            input.copyTo(output)
+                        }
+
+                        val done = ContentValues().apply {
+                            put(MediaStore.Downloads.IS_PENDING, 0)
+                        }
+
                         contentResolver.update(uri, done, null, null)
+
                     } else {
                         @Suppress("DEPRECATION")
-                        val dir = File(
-                            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                        val directory = File(
+                            Environment.getExternalStoragePublicDirectory(
+                                Environment.DIRECTORY_DOWNLOADS
+                            ),
                             "SalonShare"
                         )
-                        dir.mkdirs()
-                        FileOutputStream(File(dir, name)).use { out -> input.copyTo(out) }
+
+                        directory.mkdirs()
+
+                        FileOutputStream(File(directory, name)).use { output ->
+                            input.copyTo(output)
+                        }
                     }
                 }
-                runOnUiThread { toast("Reçu : $name (Téléchargements/SalonShare)") }
+
+                runOnUiThread {
+                    toast("Reçu : $name (Téléchargements/SalonShare)")
+                }
+
             } catch (e: Exception) {
-                runOnUiThread { toast("Erreur d'enregistrement de $name : ${e.message}") }
+                runOnUiThread {
+                    toast("Erreur d'enregistrement : ${e.message}")
+                }
             }
         }
     }
 
-    // ------------------------------------------------------------------ Interface
+    // INTERFACE
 
     private fun updateUi() {
         btnHost.isEnabled = role == Role.NONE
         btnJoin.isEnabled = role == Role.NONE
-        btnStop.visibility = if (role == Role.NONE) View.GONE else View.VISIBLE
+        btnScan.isEnabled = role == Role.NONE
+
+        btnStop.visibility =
+            if (role == Role.NONE) View.GONE else View.VISIBLE
+
         btnSend.isEnabled = peers.isNotEmpty()
+
         btnSend.text = if (role == Role.HUB) {
             "Envoyer des fichiers à TOUS les téléphones"
         } else {
             "Envoyer des fichiers au hub"
         }
+
         tvPeers.text = if (peers.isEmpty()) {
             "Aucun téléphone connecté"
         } else {
             peers.values.joinToString("\n") { "• $it" }
         }
+
         refreshTransfers()
     }
 
     private fun refreshTransfers() {
-        tvTransfers.text = transfers.entries.reversed().take(30).joinToString("\n") { (id, t) ->
-            val name = if (t.outgoing) t.name else (receivedNames[id] ?: t.name)
-            val arrow = if (t.outgoing) "↑ $name → ${t.peer}" else "↓ $name ← ${t.peer}"
-            val state = when (t.state) {
-                1 -> "✔"
-                2 -> "✖ échec"
-                else -> "${t.percent} %"
+        tvTransfers.text = transfers.entries
+            .reversed()
+            .take(30)
+            .joinToString("\n") { (id, transfer) ->
+
+                val name = if (transfer.outgoing) {
+                    transfer.name
+                } else {
+                    receivedNames[id] ?: transfer.name
+                }
+
+                val arrow = if (transfer.outgoing) {
+                    "↑ $name → ${transfer.peer}"
+                } else {
+                    "↓ $name ← ${transfer.peer}"
+                }
+
+                val state = when (transfer.state) {
+                    1 -> "✔"
+                    2 -> "✖ échec"
+                    else -> "${transfer.percent} %"
+                }
+
+                "$arrow  $state"
             }
-            "$arrow  $state"
-        }
     }
 
     private fun setStatus(text: String) {
