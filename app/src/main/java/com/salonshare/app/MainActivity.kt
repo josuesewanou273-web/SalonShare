@@ -112,7 +112,28 @@ class MainActivity : AppCompatActivity() {
 
     private var currentExplorerItems = listOf<ExplorerItem>()
     private var explorerLoadId = 0
+private var lastExplorerCategory = "images"
 
+private fun saveExplorerCategory(category: String) {
+    lastExplorerCategory = category
+    getSharedPreferences("salonshare_settings", MODE_PRIVATE)
+        .edit()
+        .putString("last_explorer_category", category)
+        .apply()
+}
+
+private fun restoreExplorerCategory() {
+    val category = getSharedPreferences(
+        "salonshare_settings",
+        MODE_PRIVATE
+    ).getString("last_explorer_category", "images") ?: "images"
+
+    when (category) {
+        "apps" -> loadInstalledApps()
+        "images", "videos", "audio", "all" -> loadMediaCategory(category)
+        else -> loadMediaCategory("images")
+    }
+}
     private var selectAllCheckBox: CheckBox? = null
     private var updatingSelectAll = false
 
@@ -274,7 +295,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         updateSelectionCount()
-        updateUi()
+updateUi()
+
+restoreExplorerCategory()
     }
 
     override fun onDestroy() {
@@ -384,6 +407,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadExplorerInBackground(category: String) {
+        saveExplorerCategory(category)
         explorerLoadId++
         val requestId = explorerLoadId
 
@@ -497,6 +521,7 @@ private fun queryCollection(
 }
 
     private fun loadInstalledApps() {
+        saveExplorerCategory("apps")
         explorerLoadId++
         val requestId = explorerLoadId
 
