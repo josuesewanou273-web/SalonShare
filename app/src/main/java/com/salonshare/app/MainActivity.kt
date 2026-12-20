@@ -443,7 +443,7 @@ class MainActivity : AppCompatActivity() {
             projection,
             null,
             null,
-            "${MediaStore.MediaColumns.DATE_ADDED} DESC LIMIT 100"
+            "${MediaStore.MediaColumns.DATE_ADDED} DESC"
         )?.use { cursor ->
 
             val idIndex = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
