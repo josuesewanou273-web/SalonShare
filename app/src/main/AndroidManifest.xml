@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
@@ -39,6 +39,7 @@ android:roundIcon="@mipmap/ic_launcher"
         <activity
     android:name="com.journeyapps.barcodescanner.CaptureActivity"
     android:screenOrientation="portrait"
+tools:replace="android:screenOrientation"
     android:stateNotNeeded="true" />
     </application>
 
