@@ -171,7 +171,7 @@
             android:textColor="@color/ss_text"
             android:textSize="13sp" />
 
-        <!-- APPAREILS -->
+        <!-- APPAREILS A PROXIMITE -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -247,7 +247,7 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- TRANSFERTS -->
+        <!-- ACTIVITE DES TRANSFERTS -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -265,11 +265,28 @@
                 android:textStyle="bold" />
 
             <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:text="Suivez vos envois et réceptions en temps réel."
+                android:textColor="#8290A5"
+                android:textSize="12sp" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="14dp"
+                android:background="#E8EDF5" />
+
+            <TextView
                 android:id="@+id/tvTransfers"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="11dp"
-                android:text=""
+                android:layout_marginTop="13dp"
+                android:background="#F5F8FD"
+                android:padding="14dp"
+                android:lineSpacingExtra="5dp"
+                android:text="Aucun transfert pour le moment."
                 android:textColor="#42536D"
                 android:textSize="13sp" />
 
