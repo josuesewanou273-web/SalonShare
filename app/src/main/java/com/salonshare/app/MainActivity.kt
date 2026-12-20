@@ -327,7 +327,7 @@ class MainActivity : AppCompatActivity() {
         if (!silent) setStatus("Salon quitté.")
     }
 
-    // QR CODE
+    // QR CODE AMELIORE
 
     private fun showQrCode(token: String) {
         try {
@@ -338,17 +338,79 @@ class MainActivity : AppCompatActivity() {
                 700
             )
 
+            val padding =
+                (20 * resources.displayMetrics.density).toInt()
+
+            val container = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(padding, padding, padding, padding)
+                gravity = android.view.Gravity.CENTER
+            }
+
+            val description = TextView(this).apply {
+                text = "Scanne ce QR code avec un autre téléphone pour rejoindre ton salon."
+                textSize = 15f
+                gravity = android.view.Gravity.CENTER
+            }
+
             val image = ImageView(this).apply {
                 setImageBitmap(bitmap)
                 adjustViewBounds = true
-                setPadding(30, 20, 30, 20)
+                val size =
+                    (240 * resources.displayMetrics.density).toInt()
+                layoutParams = LinearLayout.LayoutParams(size, size)
+                setPadding(0, padding, 0, padding)
             }
 
+            val codeTitle = TextView(this).apply {
+                text = "CODE DU SALON"
+                textSize = 12f
+                gravity = android.view.Gravity.CENTER
+            }
+
+            val code = TextView(this).apply {
+                text = token
+                textSize = 25f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                gravity = android.view.Gravity.CENTER
+                setPadding(0, 8, 0, 8)
+            }
+
+            val hostName = TextView(this).apply {
+                text = "Salon créé par $myName"
+                textSize = 13f
+                gravity = android.view.Gravity.CENTER
+            }
+
+            container.addView(description)
+            container.addView(image)
+            container.addView(codeTitle)
+            container.addView(code)
+            container.addView(hostName)
+
             AlertDialog.Builder(this)
-                .setTitle("Ton salon SalonShare")
-                .setMessage("Fais scanner ce QR code pour rejoindre ton salon.")
-                .setView(image)
-                .setPositiveButton("Fermer", null)
+                .setTitle("SalonShare")
+                .setView(container)
+                .setPositiveButton("Terminé", null)
+                .setNeutralButton("Partager le code") { _, _ ->
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(
+                            Intent.EXTRA_TEXT,
+                            "Rejoins mon salon SalonShare avec ce code : $token"
+                        )
+                    }
+
+                    startActivity(
+                        Intent.createChooser(
+                            intent,
+                            "Partager le code du salon"
+                        )
+                    )
+                }
+                .setNegativeButton("Fermer le salon") { _, _ ->
+                    leave(false)
+                }
                 .show()
 
         } catch (e: Exception) {
