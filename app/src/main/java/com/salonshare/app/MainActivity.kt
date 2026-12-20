@@ -68,7 +68,8 @@ class MainActivity : AppCompatActivity() {
         val name: String,
         val uri: Uri? = null,
         val appPackage: String? = null,
-        val description: String = ""
+        val description: String = "",
+        val kind: String = "file"
     )
 
     private val serviceId = "com.salonshare.app.salon"
@@ -106,10 +107,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnSendSelected: Button
 
     private val selectedItems = LinkedHashMap<String, Uri>()
-    private var currentExplorerItems = listOf<ExplorerItem>()
+    private val desiredApps = mutableSetOf<String>()
+    private val pendingApps = mutableSetOf<String>()
 
-    // Identifie la dernière recherche pour ignorer les anciennes réponses.
+    private var currentExplorerItems = listOf<ExplorerItem>()
     private var explorerLoadId = 0
+
+    private var selectAllCheckBox: CheckBox? = null
+    private var updatingSelectAll = false
 
     private var afterPermissions: (() -> Unit)? = null
 
@@ -162,10 +167,14 @@ class MainActivity : AppCompatActivity() {
         ) { uris ->
             if (uris.isNotEmpty()) {
                 currentExplorerItems = uris.map {
-                    ExplorerItem(displayName(it), it)
+                    ExplorerItem(
+                        name = displayName(it),
+                        uri = it,
+                        description = "Document",
+                        kind = "document"
+                    )
                 }
                 renderExplorer()
-                toast("${uris.size} document(s) ajouté(s) à l'explorateur.")
             }
         }
 
@@ -360,7 +369,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // EXPLORATEUR DE FICHIERS OPTIMISÉ
+    // EXPLORATEUR
 
     private fun loadMediaCategory(category: String) {
         ensureMediaPermission(category) {
@@ -403,21 +412,24 @@ class MainActivity : AppCompatActivity() {
             if (category == "images" || category == "all") {
                 queryCollection(
                     MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                    items
+                    items,
+                    "image"
                 )
             }
 
             if (category == "videos" || category == "all") {
                 queryCollection(
                     MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                    items
+                    items,
+                    "video"
                 )
             }
 
             if (category == "audio" || category == "all") {
                 queryCollection(
                     MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                    items
+                    items,
+                    "audio"
                 )
             }
         } catch (e: Exception) {
@@ -431,7 +443,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun queryCollection(
         collection: Uri,
-        result: MutableList<ExplorerItem>
+        result: MutableList<ExplorerItem>,
+        kind: String
     ) {
         val projection = arrayOf(
             MediaStore.MediaColumns._ID,
@@ -452,7 +465,9 @@ class MainActivity : AppCompatActivity() {
 
             if (idIndex < 0) return
 
-            while (cursor.moveToNext()) {
+            var count = 0
+
+            while (cursor.moveToNext() && count < 100) {
                 val id = cursor.getLong(idIndex)
 
                 val name = if (nameIndex >= 0) {
@@ -462,7 +477,24 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val uri = Uri.withAppendedPath(collection, id.toString())
-                result.add(ExplorerItem(name, uri))
+
+                val description = when (kind) {
+                    "image" -> "Photo"
+                    "video" -> "Vidéo"
+                    "audio" -> "Fichier audio"
+                    else -> "Fichier"
+                }
+
+                result.add(
+                    ExplorerItem(
+                        name = name,
+                        uri = uri,
+                        description = description,
+                        kind = kind
+                    )
+                )
+
+                count++
             }
         }
     }
@@ -493,7 +525,8 @@ class MainActivity : AppCompatActivity() {
                             ExplorerItem(
                                 name = packageManager.getApplicationLabel(app).toString(),
                                 appPackage = app.packageName,
-                                description = "Application Android"
+                                description = "Application Android",
+                                kind = "app"
                             )
                         )
                     }
@@ -524,25 +557,56 @@ class MainActivity : AppCompatActivity() {
         tvExplorerEmpty.visibility =
             if (currentExplorerItems.isEmpty()) View.VISIBLE else View.GONE
 
+        val selectAll = CheckBox(this).apply {
+            text = "Tout sélectionner"
+            textSize = 15f
+            setPadding(12, 12, 12, 12)
+        }
+
+        selectAllCheckBox = selectAll
+        explorerList.addView(selectAll)
+
+        selectAll.setOnCheckedChangeListener { button, checked ->
+            if (button.isPressed && !updatingSelectAll) {
+                currentExplorerItems.forEach { item ->
+                    setExplorerItemSelected(item, checked)
+                }
+                updateSelectionCount()
+                renderExplorer()
+            }
+        }
+
         for (item in currentExplorerItems) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
-                setPadding(12, 8, 12, 8)
+                setPadding(10, 8, 10, 8)
             }
+
+            val previewSize =
+                (58 * resources.displayMetrics.density).toInt()
+
+            val preview = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                layoutParams = LinearLayout.LayoutParams(
+                    previewSize,
+                    previewSize
+                )
+                setBackgroundColor(0xFFEAEAEA.toInt())
+            }
+
+            showExplorerPreview(item, preview)
 
             val checkBox = CheckBox(this).apply {
                 text = item.name
                 textSize = 14f
-                isChecked = item.uri?.let {
-                    selectedItems.containsKey(it.toString())
-                } ?: false
+                isChecked = isExplorerItemSelected(item)
             }
 
             val details = TextView(this).apply {
                 text = item.description.ifBlank { "Fichier disponible" }
                 textSize = 12f
-                setPadding(8, 0, 0, 0)
+                setPadding(8, 2, 0, 0)
             }
 
             val textContainer = LinearLayout(this).apply {
@@ -550,6 +614,8 @@ class MainActivity : AppCompatActivity() {
                 addView(checkBox)
                 addView(details)
             }
+
+            row.addView(preview)
 
             row.addView(
                 textContainer,
@@ -561,41 +627,7 @@ class MainActivity : AppCompatActivity() {
             )
 
             checkBox.setOnCheckedChangeListener { _, checked ->
-                if (checked) {
-                    val uri = item.uri
-
-                    if (uri != null) {
-                        selectedItems[uri.toString()] = uri
-                        updateSelectionCount()
-                    } else if (item.appPackage != null) {
-                        checkBox.isEnabled = false
-                        checkBox.text = "${item.name} (préparation...)"
-
-                        thread {
-                            val apkUri = createApplicationApk(item.appPackage)
-
-                            runOnUiThread {
-                                if (apkUri != null) {
-                                    selectedItems[apkUri.toString()] = apkUri
-                                    checkBox.text = item.name
-                                    checkBox.isChecked = true
-                                    updateSelectionCount()
-                                } else {
-                                    checkBox.isChecked = false
-                                    checkBox.text = item.name
-                                    toast("Impossible de préparer cette application.")
-                                }
-
-                                checkBox.isEnabled = true
-                            }
-                        }
-                    }
-                } else {
-                    item.uri?.let {
-                        selectedItems.remove(it.toString())
-                    }
-                    updateSelectionCount()
-                }
+                setExplorerItemSelected(item, checked, checkBox)
             }
 
             explorerList.addView(row)
@@ -616,18 +648,222 @@ class MainActivity : AppCompatActivity() {
         updateSelectionCount()
     }
 
+    private fun isExplorerItemSelected(item: ExplorerItem): Boolean {
+        if (item.appPackage != null) {
+            return selectedItems.containsKey("app:${item.appPackage}") ||
+                desiredApps.contains(item.appPackage)
+        }
+
+        return item.uri?.let {
+            selectedItems.containsKey(it.toString())
+        } == true
+    }
+
+    private fun setExplorerItemSelected(
+        item: ExplorerItem,
+        checked: Boolean,
+        checkBox: CheckBox? = null
+    ) {
+        if (item.appPackage != null) {
+            val appPackage = item.appPackage
+            val key = "app:$appPackage"
+
+            if (!checked) {
+                desiredApps.remove(appPackage)
+                selectedItems.remove(key)
+                pendingApps.remove(appPackage)
+                updateSelectionCount()
+                return
+            }
+
+            desiredApps.add(appPackage)
+
+            if (selectedItems.containsKey(key) ||
+                pendingApps.contains(appPackage)
+            ) {
+                updateSelectionCount()
+                return
+            }
+
+            pendingApps.add(appPackage)
+            checkBox?.isEnabled = false
+            checkBox?.text = "${item.name} (préparation...)"
+
+            thread {
+                val apkUri = createApplicationApk(appPackage)
+
+                runOnUiThread {
+                    pendingApps.remove(appPackage)
+
+                    if (apkUri != null && desiredApps.contains(appPackage)) {
+                        selectedItems[key] = apkUri
+                    }
+
+                    checkBox?.isEnabled = true
+                    checkBox?.text = item.name
+
+                    if (apkUri == null && desiredApps.contains(appPackage)) {
+                        desiredApps.remove(appPackage)
+                        checkBox?.isChecked = false
+                        toast("Impossible de préparer ${item.name}.")
+                    } else {
+                        checkBox?.isChecked =
+                            desiredApps.contains(appPackage)
+                    }
+
+                    updateSelectionCount()
+                }
+            }
+
+            return
+        }
+
+        val uri = item.uri ?: return
+
+        if (checked) {
+            selectedItems[uri.toString()] = uri
+        } else {
+            selectedItems.remove(uri.toString())
+        }
+
+        updateSelectionCount()
+    }
+
+    private fun showExplorerPreview(
+        item: ExplorerItem,
+        image: ImageView
+    ) {
+        try {
+            when (item.kind) {
+                "app" -> {
+                    val appPackage = item.appPackage
+                    if (appPackage != null) {
+                        image.setImageDrawable(
+                            packageManager.getApplicationIcon(appPackage)
+                        )
+                        image.scaleType = ImageView.ScaleType.FIT_CENTER
+                    }
+                }
+
+                "image", "video" -> {
+                    val uri = item.uri ?: return
+
+                    thread {
+                        try {
+                            val bitmap = if (Build.VERSION.SDK_INT >= 29) {
+                                contentResolver.loadThumbnail(
+                                    uri,
+                                    android.util.Size(160, 160),
+                                    null
+                                )
+                            } else {
+                                val id = uri.lastPathSegment?.toLongOrNull()
+                                if (id == null) {
+                                    null
+                                } else if (item.kind == "image") {
+                                    @Suppress("DEPRECATION")
+                                    MediaStore.Images.Thumbnails.getThumbnail(
+                                        contentResolver,
+                                        id,
+                                        MediaStore.Images.Thumbnails.MINI_KIND,
+                                        null
+                                    )
+                                } else {
+                                    @Suppress("DEPRECATION")
+                                    MediaStore.Video.Thumbnails.getThumbnail(
+                                        contentResolver,
+                                        id,
+                                        MediaStore.Video.Thumbnails.MINI_KIND,
+                                        null
+                                    )
+                                }
+                            }
+
+                            runOnUiThread {
+                                if (bitmap != null && !isFinishing && !isDestroyed) {
+                                    image.setImageBitmap(bitmap)
+                                } else {
+                                    image.setImageResource(
+                                        if (item.kind == "video") {
+                                            android.R.drawable.ic_media_play
+                                        } else {
+                                            android.R.drawable.ic_menu_gallery
+                                        }
+                                    )
+                                }
+                            }
+                        } catch (_: Exception) {
+                            runOnUiThread {
+                                image.setImageResource(
+                                    if (item.kind == "video") {
+                                        android.R.drawable.ic_media_play
+                                    } else {
+                                        android.R.drawable.ic_menu_gallery
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                "audio" -> {
+                    image.setImageResource(android.R.drawable.ic_media_play)
+                    image.scaleType = ImageView.ScaleType.FIT_CENTER
+                }
+
+                else -> {
+                    val lowerName = item.name.lowercase()
+
+                    val icon = when {
+                        lowerName.endsWith(".pdf") ->
+                            android.R.drawable.ic_menu_view
+
+                        lowerName.endsWith(".doc") ||
+                        lowerName.endsWith(".docx") ->
+                            android.R.drawable.ic_menu_edit
+
+                        lowerName.endsWith(".xls") ||
+                        lowerName.endsWith(".xlsx") ->
+                            android.R.drawable.ic_menu_sort_by_size
+
+                        lowerName.endsWith(".ppt") ||
+                        lowerName.endsWith(".pptx") ->
+                            android.R.drawable.ic_menu_slideshow
+
+                        lowerName.endsWith(".txt") ->
+                            android.R.drawable.ic_menu_info_details
+
+                        else -> android.R.drawable.ic_menu_save
+                    }
+
+                    image.setImageResource(icon)
+                    image.scaleType = ImageView.ScaleType.FIT_CENTER
+                }
+            }
+        } catch (_: Exception) {
+            image.setImageResource(android.R.drawable.ic_menu_help)
+        }
+    }
+
     private fun updateSelectionCount() {
         tvSelectedCount.text =
             "${selectedItems.size} fichier(s) sélectionné(s)"
 
         btnSendSelected.isEnabled =
             selectedItems.isNotEmpty() && peers.isNotEmpty()
+
+        val allSelected = currentExplorerItems.isNotEmpty() &&
+            currentExplorerItems.all { isExplorerItemSelected(it) }
+
+        selectAllCheckBox?.let {
+            updatingSelectAll = true
+            it.isChecked = allSelected
+            updatingSelectAll = false
+        }
     }
 
     private fun createApplicationApk(packageName: String?): Uri? {
-        if (packageName == null) return null
-
-        if (Build.VERSION.SDK_INT < 29) {
+        if (packageName == null || Build.VERSION.SDK_INT < 29) {
             return null
         }
 
@@ -661,7 +897,7 @@ class MainActivity : AppCompatActivity() {
                 source.inputStream().use { input ->
                     input.copyTo(output)
                 }
-            }
+            } ?: return null
 
             val done = ContentValues().apply {
                 put(MediaStore.Downloads.IS_PENDING, 0)
